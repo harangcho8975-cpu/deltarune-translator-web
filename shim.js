@@ -5,8 +5,10 @@
   const worker = new Worker(new URL("py/worker.js", document.baseURI));
   const pending = new Map();
   let seq = 0;
-  let readyResolve;
-  const ready = new Promise((r) => (readyResolve = r));
+  // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
+  let workerReadyResolve, appReadyResolve;
+  const workerReady = new Promise((r) => (workerReadyResolve = r));
+  const appReady = new Promise((r) => (appReadyResolve = r));
 
   // ---- 불러오는 동안 보이는 화면
   const cover = document.createElement("div");
@@ -14,6 +16,9 @@
   cover.innerHTML =
     '<div class="bc-box"><div class="bc-title">델타룬 번역 작업실</div>' +
     '<div class="bc-sub">브라우저 체험판 · 처음 한 번은 20MB 정도 내려받습니다</div>' +
+    '<form class="bc-lock" hidden><label for="bc-pw">비밀번호</label>' +
+    '<div class="bc-row"><input id="bc-pw" type="password" autocomplete="current-password" required><button type="submit">열기</button></div>' +
+    '<label class="bc-keep"><input id="bc-keep" type="checkbox" checked> 이 기기에서 기억</label><div class="bc-err" role="alert"></div></form>' +
     '<div class="bc-bar"><i></i></div><div class="bc-step">시작하는 중</div></div>';
   const css = document.createElement("style");
   css.textContent =
@@ -24,9 +29,17 @@
     "#boot-cover .bc-bar i{display:block;height:100%;width:4%;background:#1c1917;transition:width .3s}" +
     "#boot-cover .bc-step{margin-top:10px;font-size:13px;color:#57534e}" +
     "#boot-cover.bc-bad .bc-step{color:#b91c1c}" +
+    "#boot-cover .bc-lock{margin:0 0 22px}#boot-cover .bc-lock label{font-size:13px;color:#57534e}" +
+    "#boot-cover .bc-row{display:flex;gap:8px;margin:6px 0 8px}" +
+    "#boot-cover .bc-row input{flex:1;min-width:0;height:44px;padding:0 12px;font-size:16px;border:1px solid #d6d3d1;border-radius:8px;background:#fff;color:#1c1917}" +
+    "#boot-cover .bc-row button{height:44px;padding:0 18px;font-size:15px;border:0;border-radius:8px;background:#1c1917;color:#fafaf9}" +
+    "#boot-cover .bc-row button:disabled{opacity:.5}#boot-cover .bc-keep{display:flex;gap:6px;align-items:center}" +
+    "#boot-cover .bc-err{min-height:20px;font-size:13px;color:#b91c1c;margin-top:4px}" +
     "@media (prefers-color-scheme:dark){#boot-cover{background:#1c1917;color:#fafaf9}#boot-cover .bc-bar{background:#44403c}#boot-cover .bc-bar i{background:#fafaf9}#boot-cover .bc-step{color:#d6d3d1}}" +
     "@media (prefers-reduced-motion:reduce){#boot-cover .bc-bar i{transition:none}}";
   document.head.appendChild(css);
+  // 휴대폰은 화면을 1280px 로 그려 줄이므로(index.html viewport), 이 화면만 원래 크기로 키운다
+  if (screen.width < 900) cover.style.zoom = String(1280 / screen.width);
   const mount = () => document.body.appendChild(cover);
   document.body ? mount() : document.addEventListener("DOMContentLoaded", mount);
 
@@ -36,10 +49,8 @@
       cover.querySelector(".bc-step").textContent = `${m.text} (${m.step}/${m.total})`;
       cover.querySelector(".bc-bar i").style.width = `${Math.round((m.step / (m.total + 1)) * 100)}%`;
     } else if (m.type === "ready") {
-      cover.querySelector(".bc-bar i").style.width = "100%";
-      setTimeout(() => cover.remove(), 150);
       window.__dtPersist = m.persist;
-      readyResolve();
+      workerReadyResolve();
     } else if (m.type === "failed") {
       cover.classList.add("bc-bad");
       cover.querySelector(".bc-step").textContent = "시작하지 못했습니다: " + m.message;
@@ -50,7 +61,7 @@
     }
   };
 
-  async function call(url, init = {}) {
+  async function call(url, init = {}, internal = false) {
     const u = new URL(url, "http://local");
     let body = init.body;
     const headers = new Headers(init.headers || {});
@@ -65,7 +76,7 @@
     } else if (ArrayBuffer.isView(body)) {
       body = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
     } else body = new ArrayBuffer(0);
-    await ready;
+    await (internal ? workerReady : appReady);
     const id = ++seq;
     const res = new Promise((r) => pending.set(id, r));
     worker.postMessage(
@@ -76,8 +87,99 @@
     return new Response(m.status === 204 || m.status === 304 ? null : m.body, { status: m.status, headers: m.headers });
   }
 
-  const isApi = (url) => typeof url === "string" && url.startsWith("/api/");
   const realFetch = window.fetch.bind(window);
+
+  // ---- 비밀번호: 테스트용 게임 파일(vault.json)은 암호화돼 있고, 비밀번호로만 풀린다
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const KEY_STORE = "dt-vault-key";
+  async function openVault(vault, key) {
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(vault.iv) }, key, b64(vault.data));
+    const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    return JSON.parse(text).files;
+  }
+  async function keyFrom(password, vault) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", hash: "SHA-256", salt: b64(vault.salt), iterations: vault.iter },
+      base,
+      { name: "AES-GCM", length: 256 },
+      true,
+      ["decrypt"],
+    );
+  }
+  async function unlock(vault) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY_STORE) || "null");
+      if (saved && saved.salt === vault.salt) {
+        const key = await crypto.subtle.importKey("raw", b64(saved.key), "AES-GCM", false, ["decrypt"]);
+        return await openVault(vault, key);
+      }
+    } catch {
+      try { localStorage.removeItem(KEY_STORE); } catch {}
+    }
+    const form = cover.querySelector(".bc-lock");
+    const input = form.querySelector("#bc-pw");
+    const err = form.querySelector(".bc-err");
+    const btn = form.querySelector("button");
+    form.hidden = false;
+    input.focus();
+    return new Promise((resolve) => {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        btn.disabled = true;
+        err.textContent = "";
+        try {
+          const key = await keyFrom(input.value, vault);
+          const files = await openVault(vault, key);
+          if (form.querySelector("#bc-keep").checked) {
+            const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key));
+            try { localStorage.setItem(KEY_STORE, JSON.stringify({ salt: vault.salt, key: btoa(String.fromCharCode(...raw)) })); } catch {}
+          }
+          form.hidden = true;
+          resolve(files);
+        } catch {
+          err.textContent = "비밀번호가 맞지 않습니다.";
+          input.select();
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+  // 풀린 테스트 파일을 아직 안 가져왔으면 가져온다 (장마다 한 번)
+  async function importTestFiles(files) {
+    const meta = await (await call("/api/meta", {}, true)).json();
+    const have = new Set(meta.chapters.filter((c) => c.from_file).map((c) => c.game_chapter));
+    const byChapter = new Map();
+    for (const f of files) byChapter.set(f.game_chapter, [...(byChapter.get(f.game_chapter) || []), f]);
+    for (const [n, list] of byChapter) {
+      if (have.has(n) || !list.some((f) => f.slot === "en")) continue;
+      cover.querySelector(".bc-step").textContent = `${n}장 게임 파일 가져오는 중`;
+      const fd = new FormData();
+      for (const f of list) fd.append(f.slot, new Blob([f.text], { type: "application/json" }), f.name);
+      fd.append("game_chapter", String(n));
+      const r = await call("/api/import/upload", { method: "POST", body: fd }, true);
+      if (!r.ok) throw new Error(`${n}장 가져오기 실패 (${r.status})`);
+    }
+  }
+  (async () => {
+    let vault = null;
+    try {
+      const r = await realFetch(new URL("vault.json", document.baseURI), { cache: "no-store" });
+      if (r.ok) vault = await r.json();
+    } catch {}
+    const files = vault ? await unlock(vault) : null;
+    await workerReady;
+    if (files) await importTestFiles(files);
+    cover.querySelector(".bc-bar i").style.width = "100%";
+    setTimeout(() => cover.remove(), 150);
+    appReadyResolve();
+  })().catch((e) => {
+    cover.classList.add("bc-bad");
+    cover.querySelector(".bc-step").textContent = "시작하지 못했습니다: " + (e?.message || e);
+  });
+
+  const isApi = (url) => typeof url === "string" && url.startsWith("/api/");
   window.fetch = (input, init) => {
     if (isApi(input)) return call(input, init);
     if (input instanceof Request && new URL(input.url).pathname.startsWith("/api/")) return call(new URL(input.url).pathname + new URL(input.url).search, init);

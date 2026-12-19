@@ -1,0 +1,77 @@
+// 백엔드(Python)를 Pyodide 로 돌리는 워커. 페이지의 /api 요청을 받아 FastAPI 앱에 그대로 넘긴다.
+/* global importScripts, loadPyodide */
+// Pyodide 와 그 패키지는 공식 CDN 에서, 번역 툴 코드(pylib.json)는 이 페이지의 파일에서 읽는다.
+const base = new URL("./", self.location.href).href;
+const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+importScripts(PYODIDE + "pyodide.js");
+
+const PACKAGES = ["pydantic", "sqlalchemy", "pillow", "fonttools", "brotli", "anyio", "idna", "sniffio", "typing-extensions"];
+const say = (text, step, total) => self.postMessage({ type: "progress", text, step, total });
+
+let handle = null;
+let py = null;
+let persist = false;
+let syncTimer = 0;
+
+const ready = (async () => {
+  const total = 5;
+  say("Python 불러오는 중", 1, total);
+  py = await loadPyodide({ indexURL: PYODIDE });
+
+  say("패키지 불러오는 중 (SQLAlchemy, Pillow, fontTools …)", 2, total);
+  await py.loadPackage(PACKAGES, { messageCallback: () => {} });
+
+  say("번역 툴 코드 불러오는 중", 3, total);
+  // { "경로": "소스", ... } — 번역 툴 백엔드와 FastAPI·Starlette·python-multipart (순수 Python)
+  const lib = await (await fetch(base + "pylib.json")).json();
+  for (const [path, src] of Object.entries(lib)) {
+    const full = "/app/" + path;
+    py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
+    py.FS.writeFile(full, src);
+  }
+
+  // 작업 내용은 이 브라우저의 IndexedDB 에 남긴다 (안 되면 이번 창에서만)
+  say("저장 공간 준비 중", 4, total);
+  py.FS.mkdirTree("/data");
+  try {
+    py.FS.mount(py.FS.filesystems.IDBFS, {}, "/data");
+    await new Promise((res, rej) => py.FS.syncfs(true, (e) => (e ? rej(e) : res())));
+    persist = true;
+  } catch {
+    persist = false;
+  }
+
+  say("프로젝트 여는 중", 5, total);
+  py.runPython("import sys; sys.path.insert(0, '/app')");
+  const boot = await (await fetch(base + "boot.py")).text();
+  py.runPython(boot);
+  handle = py.globals.get("handle");
+  self.postMessage({ type: "ready", persist });
+})().catch((e) => {
+  self.postMessage({ type: "failed", message: String(e && e.message ? e.message : e) });
+  throw e;
+});
+
+function scheduleSync() {
+  if (!persist) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => py.FS.syncfs(false, () => {}), 400);
+}
+
+self.onmessage = async (ev) => {
+  const { id, method, path, query, headers, body } = ev.data;
+  try {
+    await ready;
+    const r = await handle(method, path, query, py.toPy(headers), py.toPy(new Uint8Array(body || new ArrayBuffer(0))));
+    const [status, outHeaders, outBody] = r.toJs({ create_proxies: false });
+    r.destroy();
+    const bytes = outBody instanceof Uint8Array ? outBody : new Uint8Array(outBody);
+    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    self.postMessage({ type: "response", id, status, headers: outHeaders, body: buf }, [buf]);
+    if (method !== "GET") scheduleSync();
+  } catch (e) {
+    const msg = JSON.stringify({ detail: "브라우저 안 서버 오류: " + String(e && e.message ? e.message : e).slice(-400) });
+    const buf = new TextEncoder().encode(msg).buffer;
+    self.postMessage({ type: "response", id, status: 500, headers: [["content-type", "application/json"]], body: buf }, [buf]);
+  }
+};

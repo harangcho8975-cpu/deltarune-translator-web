@@ -1,0 +1,186 @@
+// 서버 없이 브라우저에서만 돌리기 위한 연결부.
+// 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
+// 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
+(() => {
+  const worker = new Worker(new URL("py/worker.js", document.baseURI));
+  const pending = new Map();
+  let seq = 0;
+  let readyResolve;
+  const ready = new Promise((r) => (readyResolve = r));
+
+  // ---- 불러오는 동안 보이는 화면
+  const cover = document.createElement("div");
+  cover.id = "boot-cover";
+  cover.innerHTML =
+    '<div class="bc-box"><div class="bc-title">델타룬 번역 작업실</div>' +
+    '<div class="bc-sub">브라우저 체험판 · 처음 한 번은 20MB 정도 내려받습니다</div>' +
+    '<div class="bc-bar"><i></i></div><div class="bc-step">시작하는 중</div></div>';
+  const css = document.createElement("style");
+  css.textContent =
+    "#boot-cover{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fafaf9;color:#1c1917;font:15px/1.5 Pretendard,system-ui,sans-serif}" +
+    "#boot-cover .bc-box{width:min(360px,86vw)}#boot-cover .bc-title{font-size:20px;font-weight:600}" +
+    "#boot-cover .bc-sub{color:#78716c;font-size:13px;margin:4px 0 18px}" +
+    "#boot-cover .bc-bar{height:4px;background:#e7e5e4;border-radius:2px;overflow:hidden}" +
+    "#boot-cover .bc-bar i{display:block;height:100%;width:4%;background:#1c1917;transition:width .3s}" +
+    "#boot-cover .bc-step{margin-top:10px;font-size:13px;color:#57534e}" +
+    "#boot-cover.bc-bad .bc-step{color:#b91c1c}" +
+    "@media (prefers-color-scheme:dark){#boot-cover{background:#1c1917;color:#fafaf9}#boot-cover .bc-bar{background:#44403c}#boot-cover .bc-bar i{background:#fafaf9}#boot-cover .bc-step{color:#d6d3d1}}" +
+    "@media (prefers-reduced-motion:reduce){#boot-cover .bc-bar i{transition:none}}";
+  document.head.appendChild(css);
+  const mount = () => document.body.appendChild(cover);
+  document.body ? mount() : document.addEventListener("DOMContentLoaded", mount);
+
+  worker.onmessage = (ev) => {
+    const m = ev.data;
+    if (m.type === "progress") {
+      cover.querySelector(".bc-step").textContent = `${m.text} (${m.step}/${m.total})`;
+      cover.querySelector(".bc-bar i").style.width = `${Math.round((m.step / (m.total + 1)) * 100)}%`;
+    } else if (m.type === "ready") {
+      cover.querySelector(".bc-bar i").style.width = "100%";
+      setTimeout(() => cover.remove(), 150);
+      window.__dtPersist = m.persist;
+      readyResolve();
+    } else if (m.type === "failed") {
+      cover.classList.add("bc-bad");
+      cover.querySelector(".bc-step").textContent = "시작하지 못했습니다: " + m.message;
+    } else if (m.type === "response") {
+      const p = pending.get(m.id);
+      pending.delete(m.id);
+      p && p(m);
+    }
+  };
+
+  async function call(url, init = {}) {
+    const u = new URL(url, "http://local");
+    let body = init.body;
+    const headers = new Headers(init.headers || {});
+    if (body instanceof FormData || body instanceof URLSearchParams || body instanceof Blob) {
+      const r = new Response(body);
+      if (!headers.has("content-type") && r.headers.get("content-type")) headers.set("content-type", r.headers.get("content-type"));
+      body = await r.arrayBuffer();
+    } else if (typeof body === "string") {
+      body = new TextEncoder().encode(body).buffer;
+    } else if (body instanceof ArrayBuffer) {
+      body = body.slice(0);
+    } else if (ArrayBuffer.isView(body)) {
+      body = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+    } else body = new ArrayBuffer(0);
+    await ready;
+    const id = ++seq;
+    const res = new Promise((r) => pending.set(id, r));
+    worker.postMessage(
+      { id, method: (init.method || "GET").toUpperCase(), path: u.pathname, query: u.search.slice(1), headers: [...headers.entries()], body },
+      [body],
+    );
+    const m = await res;
+    return new Response(m.status === 204 || m.status === 304 ? null : m.body, { status: m.status, headers: m.headers });
+  }
+
+  const isApi = (url) => typeof url === "string" && url.startsWith("/api/");
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    if (isApi(input)) return call(input, init);
+    if (input instanceof Request && new URL(input.url).pathname.startsWith("/api/")) return call(new URL(input.url).pathname + new URL(input.url).search, init);
+    return realFetch(input, init);
+  };
+
+  // ---- 이미지·글꼴처럼 주소로 바로 읽는 것은 blob 주소로 바꾼다
+  const blobs = new Map();
+  const blobUrl = (url) => {
+    if (!blobs.has(url)) blobs.set(url, call(url).then((r) => r.blob()).then((b) => URL.createObjectURL(b)));
+    return blobs.get(url);
+  };
+  const fixImg = (img) => {
+    const src = img.getAttribute("src");
+    if (isApi(src)) {
+      img.removeAttribute("src");
+      blobUrl(src).then((b) => img.getAttribute("src") || img.setAttribute("src", b));
+    }
+  };
+  const fixStyle = (el) => {
+    const text = el.textContent;
+    if (!text.includes("url(/api/")) return;
+    const urls = [...new Set(text.match(/url\((\/api\/[^)]+)\)/g).map((m) => m.slice(4, -1)))];
+    Promise.all(urls.map(blobUrl)).then((bs) => {
+      let t = el.textContent;
+      urls.forEach((u, i) => (t = t.split(`url(${u})`).join(`url(${bs[i]})`)));
+      if (t !== el.textContent) el.textContent = t;
+    });
+  };
+  const scan = (root) => {
+    if (root.nodeType !== 1) return;
+    if (root.tagName === "IMG") fixImg(root);
+    if (root.tagName === "STYLE") fixStyle(root);
+    root.querySelectorAll?.("img[src^='/api/']").forEach(fixImg);
+    root.querySelectorAll?.("style").forEach(fixStyle);
+  };
+  new MutationObserver((list) => {
+    for (const m of list) {
+      if (m.type === "attributes") scan(m.target);
+      else if (m.type === "characterData") m.target.parentElement && scan(m.target.parentElement);
+      else {
+        m.addedNodes.forEach(scan);
+        if (m.target.tagName === "STYLE") scan(m.target);
+      }
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"], characterData: true });
+
+  // ---- 내려받기 링크는 플랫폼의 저장 기능으로
+  let downloads = null;
+  const getDownloads = () => (downloads ??= window.claude?.use ? window.claude.use("downloads").catch(() => null) : Promise.resolve(null));
+  const fileName = (res, url) => {
+    const cd = res.headers.get("content-disposition") || "";
+    const star = cd.match(/filename\*=UTF-8''([^;]+)/i);
+    if (star) return decodeURIComponent(star[1]);
+    const plain = cd.match(/filename="?([^";]+)"?/i);
+    if (plain) return plain[1];
+    return new URL(url, "http://local").pathname.split("/").pop() || "download";
+  };
+  const toast = (text, bad) => {
+    const t = document.createElement("div");
+    t.textContent = text;
+    t.style.cssText =
+      "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;max-width:90vw;padding:10px 14px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15);" +
+      (bad ? "background:#fef2f2;color:#991b1b" : "background:#1c1917;color:#fafaf9");
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 4500);
+  };
+  document.addEventListener(
+    "click",
+    async (e) => {
+      const a = e.target.closest?.("a[href^='/api/']");
+      if (!a) return;
+      e.preventDefault();
+      const href = a.getAttribute("href");
+      const res = await call(href);
+      if (!res.ok) {
+        let msg = `내보내지 못했습니다 (${res.status})`;
+        try {
+          msg = (await res.json()).detail || msg;
+        } catch {}
+        toast(msg, true);
+        return;
+      }
+      const blob = await res.blob();
+      const name = fileName(res, href);
+      const d = window.claude?.use ? await getDownloads() : null;
+      if (!d) {
+        // 보통 웹 호스팅(GitHub Pages 등): 브라우저 내려받기
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+        return;
+      }
+      try {
+        await d.save({ filename: name, data: blob });
+      } catch (err) {
+        if (err?.code !== "declined") toast(`저장하지 못했습니다: ${err?.message || err?.code || err}`, true);
+      }
+    },
+    true,
+  );
+})();

@@ -23,7 +23,7 @@ const ready = (async () => {
 
   say("번역 툴 코드 불러오는 중", 3, total);
   // { "경로": "소스", ... } — 번역 툴 백엔드와 FastAPI·Starlette·python-multipart (순수 Python)
-  const lib = await (await fetch(base + "pylib.json")).json();
+  const lib = await (await fetch(base + "pylib.json?v=864a62d2c1")).json();
   for (const [path, src] of Object.entries(lib)) {
     const full = "/app/" + path;
     py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
@@ -43,7 +43,7 @@ const ready = (async () => {
 
   say("프로젝트 여는 중", 5, total);
   py.runPython("import sys; sys.path.insert(0, '/app')");
-  const boot = await (await fetch(base + "boot.py")).text();
+  const boot = await (await fetch(base + "boot.py?v=864a62d2c1")).text();
   py.runPython(boot);
   handle = py.globals.get("handle");
   self.postMessage({ type: "ready", persist });
@@ -60,6 +60,14 @@ function scheduleSync() {
 
 self.onmessage = async (ev) => {
   const { id, method, path, query, headers, body } = ev.data;
+  if (ev.data.sync) {
+    // 지금까지 바뀐 것을 IndexedDB 에 다 쓸 때까지 기다린다 (큰 가져오기 뒤, 페이지를 닫기 전)
+    await ready.catch(() => {});
+    clearTimeout(syncTimer);
+    if (persist) await new Promise((res) => py.FS.syncfs(false, () => res()));
+    self.postMessage({ type: "response", id, status: 204, headers: [], body: new ArrayBuffer(0) });
+    return;
+  }
   try {
     await ready;
     const r = await handle(method, path, query, py.toPy(headers), py.toPy(new Uint8Array(body || new ArrayBuffer(0))));

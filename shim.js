@@ -2,7 +2,7 @@
 // 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
 // 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
 (() => {
-  const worker = new Worker(new URL("py/worker.js", document.baseURI));
+  const worker = new Worker(new URL("py/worker.js?v=864a62d2c1", document.baseURI));
   const pending = new Map();
   let seq = 0;
   // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
@@ -146,21 +146,54 @@
       });
     });
   }
+  async function flush() {
+    await workerReady;
+    const id = ++seq;
+    const res = new Promise((r) => pending.set(id, r));
+    worker.postMessage({ id, sync: true });
+    await res;
+  }
+  // 탭을 닫거나 다른 앱으로 갈 때 바로 저장
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && worker.postMessage({ id: ++seq, sync: true }));
+
   // 풀린 테스트 파일을 아직 안 가져왔으면 가져온다 (장마다 한 번)
   async function importTestFiles(files) {
     const meta = await (await call("/api/meta", {}, true)).json();
     const have = new Set(meta.chapters.filter((c) => c.from_file).map((c) => c.game_chapter));
     const byChapter = new Map();
     for (const f of files) byChapter.set(f.game_chapter, [...(byChapter.get(f.game_chapter) || []), f]);
+    const SPK = "dt-speakers-v1"; // 화자 정보는 장마다 한 번만 붙인다 (그 뒤로는 사람이 고친 것이 남도록)
+    const spkDone = new Set(JSON.parse(localStorage.getItem(SPK) || "[]"));
+    let changed = false;
     for (const [n, list] of byChapter) {
-      if (have.has(n) || !list.some((f) => f.slot === "en")) continue;
+      const spk = list.find((f) => f.slot === "speakers");
+      if (have.has(n)) {
+        // 화자 정보가 생기기 전에 가져온 장
+        if (spk && !spkDone.has(n)) {
+          cover.querySelector(".bc-step").textContent = `${n}장 화자 지정 중`;
+          for (const c of meta.chapters.filter((c) => c.from_file && c.game_chapter === n)) {
+            await call("/api/speakers/auto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chapter_id: c.id, speakers: JSON.parse(spk.text), only_if_match: true }) }, true);
+          }
+          spkDone.add(n);
+          changed = true;
+        }
+        continue;
+      }
+      if (!list.some((f) => f.slot === "en")) continue;
       cover.querySelector(".bc-step").textContent = `${n}장 게임 파일 가져오는 중`;
       const fd = new FormData();
       for (const f of list) fd.append(f.slot, new Blob([f.text], { type: "application/json" }), f.name);
       fd.append("game_chapter", String(n));
       const r = await call("/api/import/upload", { method: "POST", body: fd }, true);
       if (!r.ok) throw new Error(`${n}장 가져오기 실패 (${r.status})`);
+      if (spk) spkDone.add(n);
+      changed = true;
     }
+    if (changed) {
+      cover.querySelector(".bc-step").textContent = "저장하는 중";
+      await flush();
+    }
+    localStorage.setItem(SPK, JSON.stringify([...spkDone]));
   }
   (async () => {
     let vault = null;

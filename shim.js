@@ -2,7 +2,7 @@
 // 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
 // 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
 (() => {
-  const worker = new Worker(new URL("py/worker.js?v=03b41d7148", document.baseURI));
+  const worker = new Worker(new URL("py/worker.js?v=499831fbb6", document.baseURI));
   const pending = new Map();
   let seq = 0;
   // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
@@ -135,11 +135,22 @@
   // ---- 비밀번호: 테스트용 게임 파일(vault.json)은 암호화돼 있고, 비밀번호로만 풀린다
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const KEY_STORE = "dt-vault-key";
+  let vaultKey = null;
   async function openVault(vault, key) {
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(vault.iv) }, key, b64(vault.data));
     const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-    return JSON.parse(text).files;
+    const files = JSON.parse(text).files;
+    vaultKey = key;
+    return files;
   }
+  // 따로 암호화해 둔 큰 파일 (make_vault.py 의 DT_VAULT_ASSETS). 비밀번호로 연 뒤에만, 필요할 때 받는다
+  window.dtVaultAsset = async (name) => {
+    if (!vaultKey) return null;
+    const r = await realFetch(new URL(name, document.baseURI));
+    if (!r.ok) return null;
+    const buf = new Uint8Array(await r.arrayBuffer());
+    return new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.subarray(0, 12) }, vaultKey, buf.subarray(12))]);
+  };
   // 휴대폰 자동 대문자·띄어쓰기·하이픈 때문에 틀리지 않게 정리한다 (make_vault.py 의 norm 과 같아야 함)
   const norm = (s) => s.normalize("NFKC").toLowerCase().replace(/[\s\-_.·]/g, "");
   async function keyFrom(password, vault) {

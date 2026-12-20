@@ -2,7 +2,7 @@
 // 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
 // 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
 (() => {
-  const worker = new Worker(new URL("py/worker.js?v=55cd5f13e1", document.baseURI));
+  const worker = new Worker(new URL("py/worker.js?v=03b41d7148", document.baseURI));
   const pending = new Map();
   let seq = 0;
   // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
@@ -43,8 +43,6 @@
     "@media (prefers-color-scheme:dark){#boot-cover{background:#1c1917;color:#fafaf9}#boot-cover .bc-bar{background:#44403c}#boot-cover .bc-bar i{background:#fafaf9}#boot-cover .bc-step{color:#d6d3d1}}" +
     "@media (prefers-reduced-motion:reduce){#boot-cover .bc-bar i{transition:none}}";
   document.head.appendChild(css);
-  // 휴대폰은 화면을 1280px 로 그려 줄이므로(index.html viewport), 이 화면만 원래 크기로 키운다
-  if (screen.width < 900) cover.style.zoom = String(1280 / screen.width);
   const mount = () => document.body.appendChild(cover);
   document.body ? mount() : document.addEventListener("DOMContentLoaded", mount);
 

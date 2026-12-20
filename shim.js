@@ -2,7 +2,7 @@
 // 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
 // 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
 (() => {
-  const worker = new Worker(new URL("py/worker.js?v=fadeac41a8", document.baseURI));
+  const worker = new Worker(new URL("py/worker.js?v=40315b9932", document.baseURI));
   const pending = new Map();
   let seq = 0;
   // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
@@ -21,7 +21,8 @@
     '<div class="bc-keeps"><label class="bc-keep"><input id="bc-keep" type="checkbox" checked> 이 기기에서 기억</label>' +
     '<label class="bc-keep"><input id="bc-show" type="checkbox"> 비밀번호 보기</label></div>' +
     '<div class="bc-hint">대소문자·띄어쓰기는 상관없습니다</div><div class="bc-err" role="alert"></div></form>' +
-    '<div class="bc-bar"><i></i></div><div class="bc-step">시작하는 중</div></div>';
+    '<div class="bc-bar"><i></i></div><div class="bc-step">시작하는 중</div>' +
+    '<button class="bc-retry" type="button" hidden>다시 불러오기</button></div>';
   const css = document.createElement("style");
   css.textContent =
     "#boot-cover{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fafaf9;color:#1c1917;font:15px/1.5 Pretendard,system-ui,sans-serif}" +
@@ -37,6 +38,7 @@
     "#boot-cover .bc-row button{height:44px;padding:0 18px;font-size:15px;border:0;border-radius:8px;background:#1c1917;color:#fafaf9}" +
     "#boot-cover .bc-row button:disabled{opacity:.5}#boot-cover .bc-keep{display:flex;gap:6px;align-items:center}" +
     "#boot-cover .bc-keeps{display:flex;gap:16px;flex-wrap:wrap}#boot-cover .bc-hint{font-size:12px;color:#a8a29e;margin-top:4px}" +
+    "#boot-cover .bc-retry{margin-top:14px;height:40px;padding:0 16px;font-size:14px;border:1px solid #d6d3d1;border-radius:8px;background:#fff;color:#1c1917}" +
     "#boot-cover .bc-err{min-height:20px;font-size:13px;color:#b91c1c;margin-top:4px}" +
     "@media (prefers-color-scheme:dark){#boot-cover{background:#1c1917;color:#fafaf9}#boot-cover .bc-bar{background:#44403c}#boot-cover .bc-bar i{background:#fafaf9}#boot-cover .bc-step{color:#d6d3d1}}" +
     "@media (prefers-reduced-motion:reduce){#boot-cover .bc-bar i{transition:none}}";
@@ -46,8 +48,45 @@
   const mount = () => document.body.appendChild(cover);
   document.body ? mount() : document.addEventListener("DOMContentLoaded", mount);
 
+  // ---- 휴대폰은 다른 창·앱을 보는 동안 이 페이지를 얼려 둔다. 그 사이 내려받기가 끊기면 로딩이 멈춘 채로 남으므로,
+  // 돌아왔는데 한동안 아무 진전이 없거나 실패했으면 다시 불러온다 (작업 내용은 IndexedDB 에 있어 그대로다).
+  let booted = false;
+  let lastTick = Date.now();
+  let wasHidden = document.visibilityState === "hidden";
+  const retryBtn = cover.querySelector(".bc-retry");
+  retryBtn.addEventListener("click", () => location.reload());
+  function restart(auto) {
+    if (booted) return;
+    if (auto) {
+      // 계속 되풀이되지 않게: 2분 안에 두 번까지만 저절로
+      const now = Date.now();
+      const recent = JSON.parse(sessionStorage.getItem("dt-restarts") || "[]").filter((t) => now - t < 120000);
+      if (recent.length < 2) {
+        sessionStorage.setItem("dt-restarts", JSON.stringify([...recent, now]));
+        cover.querySelector(".bc-step").textContent = "멈춘 로딩을 다시 시작하는 중";
+        location.reload();
+        return;
+      }
+    }
+    retryBtn.hidden = false;
+  }
+  function failed(text) {
+    cover.classList.add("bc-bad");
+    cover.querySelector(".bc-step").textContent = text;
+    restart(wasHidden);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (booted) return;
+    if (document.visibilityState === "hidden") { wasHidden = true; return; }
+    const back = Date.now();
+    const waiting = () => !booted && lastTick < back && cover.querySelector(".bc-lock").hidden;
+    setTimeout(() => waiting() && (retryBtn.hidden = false), 8000);
+    setTimeout(() => waiting() && restart(true), 20000);
+  });
+
   worker.onmessage = (ev) => {
     const m = ev.data;
+    lastTick = Date.now();
     if (m.type === "progress") {
       cover.querySelector(".bc-step").textContent = `${m.text} (${m.step}/${m.total})`;
       cover.querySelector(".bc-bar i").style.width = `${Math.round((m.step / (m.total + 1)) * 100)}%`;
@@ -55,8 +94,7 @@
       window.__dtPersist = m.persist;
       workerReadyResolve();
     } else if (m.type === "failed") {
-      cover.classList.add("bc-bad");
-      cover.querySelector(".bc-step").textContent = "시작하지 못했습니다: " + m.message;
+      failed("시작하지 못했습니다: " + m.message);
     } else if (m.type === "response") {
       const p = pending.get(m.id);
       pending.delete(m.id);
@@ -211,12 +249,11 @@
     await workerReady;
     if (files) await importTestFiles(files);
     cover.querySelector(".bc-bar i").style.width = "100%";
+    booted = true;
+    sessionStorage.removeItem("dt-restarts");
     setTimeout(() => cover.remove(), 150);
     appReadyResolve();
-  })().catch((e) => {
-    cover.classList.add("bc-bad");
-    cover.querySelector(".bc-step").textContent = "시작하지 못했습니다: " + (e?.message || e);
-  });
+  })().catch((e) => failed("시작하지 못했습니다: " + (e?.message || e)));
 
   const isApi = (url) => typeof url === "string" && url.startsWith("/api/");
   window.fetch = (input, init) => {

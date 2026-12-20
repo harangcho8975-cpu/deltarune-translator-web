@@ -19,11 +19,12 @@ const ready = (async () => {
   py = await loadPyodide({ indexURL: PYODIDE });
 
   say("패키지 불러오는 중 (SQLAlchemy, Pillow, fontTools …)", 2, total);
-  await py.loadPackage(PACKAGES, { messageCallback: () => {} });
+  // 패키지마다 알려서, 페이지가 "아직 움직이는 중"인지 알 수 있게 한다
+  await py.loadPackage(PACKAGES, { messageCallback: () => self.postMessage({ type: "tick" }) });
 
   say("번역 툴 코드 불러오는 중", 3, total);
   // { "경로": "소스", ... } — 번역 툴 백엔드와 FastAPI·Starlette·python-multipart (순수 Python)
-  const lib = await (await fetch(base + "pylib.json?v=fadeac41a8")).json();
+  const lib = await (await fetch(base + "pylib.json?v=40315b9932")).json();
   for (const [path, src] of Object.entries(lib)) {
     const full = "/app/" + path;
     py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
@@ -43,7 +44,7 @@ const ready = (async () => {
 
   say("프로젝트 여는 중", 5, total);
   py.runPython("import sys; sys.path.insert(0, '/app')");
-  const boot = await (await fetch(base + "boot.py?v=fadeac41a8")).text();
+  const boot = await (await fetch(base + "boot.py?v=40315b9932")).text();
   py.runPython(boot);
   handle = py.globals.get("handle");
   self.postMessage({ type: "ready", persist });

@@ -2,7 +2,7 @@
 // 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
 // 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
 (() => {
-  const worker = new Worker(new URL("py/worker.js?v=b3ffac242c", document.baseURI));
+  const worker = new Worker(new URL("py/worker.js?v=0718f82462", document.baseURI));
   const pending = new Map();
   let seq = 0;
   // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
@@ -176,7 +176,7 @@
       if (have.has(n)) {
         // 화자 정보가 생기기 전에 가져온 장
         if (spk && !spkDone.has(n)) {
-          cover.querySelector(".bc-step").textContent = `${n}장 화자 지정 중`;
+          cover.querySelector(".bc-step").textContent = `챕터${n} 화자 지정 중`;
           for (const c of meta.chapters.filter((c) => c.from_file && c.game_chapter === n)) {
             await call("/api/speakers/auto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chapter_id: c.id, speakers: JSON.parse(spk.text), only_if_match: true }) }, true);
           }
@@ -186,12 +186,12 @@
         continue;
       }
       if (!list.some((f) => f.slot === "en")) continue;
-      cover.querySelector(".bc-step").textContent = `${n}장 게임 파일 가져오는 중`;
+      cover.querySelector(".bc-step").textContent = `챕터${n} 게임 파일 가져오는 중`;
       const fd = new FormData();
       for (const f of list) fd.append(f.slot, new Blob([f.text], { type: "application/json" }), f.name);
       fd.append("game_chapter", String(n));
       const r = await call("/api/import/upload", { method: "POST", body: fd }, true);
-      if (!r.ok) throw new Error(`${n}장 가져오기 실패 (${r.status})`);
+      if (!r.ok) throw new Error(`챕터${n} 가져오기 실패 (${r.status})`);
       if (spk) spkDone.add(n);
       changed = true;
     }

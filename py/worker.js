@@ -54,7 +54,7 @@ const ready = (async () => {
 
   say("번역 툴 코드 불러오는 중", 3, total);
   // { "경로": "소스", ... } — 번역 툴 백엔드와 FastAPI·Starlette·python-multipart (순수 Python)
-  const lib = await (await fetch(base + "pylib.json?v=8fb4a35b57")).json();
+  const lib = await (await fetch(base + "pylib.json?v=55cd5f13e1")).json();
   for (const [path, src] of Object.entries(lib)) {
     const full = "/app/" + path;
     py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
@@ -74,7 +74,7 @@ const ready = (async () => {
 
   say("프로젝트 여는 중", 5, total);
   py.runPython("import sys; sys.path.insert(0, '/app')");
-  const boot = await (await fetch(base + "boot.py?v=8fb4a35b57")).text();
+  const boot = await (await fetch(base + "boot.py?v=55cd5f13e1")).text();
   py.runPython(boot);
   handle = py.globals.get("handle");
   self.postMessage({ type: "ready", persist });
@@ -83,10 +83,28 @@ const ready = (async () => {
   throw e;
 });
 
+// IndexedDB 에 쓰기는 한 번에 하나만. 쓰는 동안 또 바뀌면 끝난 뒤 한 번 더 쓴다 (겹쳐 쓰면 일만 늘고 순서가 꼬일 수 있다).
+let dirty = false;
+let runner = null;
+function flush() {
+  if (!persist) return Promise.resolve();
+  dirty = true;
+  if (!runner) {
+    runner = (async () => {
+      while (dirty) {
+        dirty = false;
+        await new Promise((res) => py.FS.syncfs(false, () => res()));
+      }
+      runner = null;
+    })();
+  }
+  return runner;
+}
+
 function scheduleSync() {
   if (!persist) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => py.FS.syncfs(false, () => {}), 400);
+  syncTimer = setTimeout(flush, 400);
 }
 
 self.onmessage = async (ev) => {
@@ -95,7 +113,7 @@ self.onmessage = async (ev) => {
     // 지금까지 바뀐 것을 IndexedDB 에 다 쓸 때까지 기다린다 (큰 가져오기 뒤, 페이지를 닫기 전)
     await ready.catch(() => {});
     clearTimeout(syncTimer);
-    if (persist) await new Promise((res) => py.FS.syncfs(false, () => res()));
+    await flush();
     self.postMessage({ type: "response", id, status: 204, headers: [], body: new ArrayBuffer(0) });
     return;
   }

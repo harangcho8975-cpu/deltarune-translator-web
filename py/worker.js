@@ -5,6 +5,36 @@ const base = new URL("./", self.location.href).href;
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
 importScripts(PYODIDE + "pyodide.js");
 
+// 내려받은 양을 페이지에 알린다: 처음엔 20MB 가까이 받아야 해서, 단계 표시만으로는 멈춘 것처럼 보인다.
+// 페이지는 이것으로 "아직 받는 중"인지도 안다.
+{
+  const realFetch = self.fetch.bind(self);
+  let got = 0;
+  let sentAt = 0;
+  self.fetch = async (...args) => {
+    const r = await realFetch(...args);
+    if (!r.body) return r;
+    const reader = r.body.getReader();
+    const body = new ReadableStream({
+      async pull(c) {
+        const { done, value } = await reader.read();
+        if (done) return c.close();
+        got += value.byteLength;
+        const now = Date.now();
+        if (now - sentAt > 250) {
+          sentAt = now;
+          self.postMessage({ type: "bytes", got });
+        }
+        c.enqueue(value);
+      },
+      cancel: (why) => reader.cancel(why),
+    });
+    const out = new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
+    Object.defineProperty(out, "url", { value: r.url });
+    return out;
+  };
+}
+
 const PACKAGES = ["pydantic", "sqlalchemy", "pillow", "fonttools", "brotli", "anyio", "idna", "sniffio", "typing-extensions"];
 const say = (text, step, total) => self.postMessage({ type: "progress", text, step, total });
 
@@ -24,7 +54,7 @@ const ready = (async () => {
 
   say("번역 툴 코드 불러오는 중", 3, total);
   // { "경로": "소스", ... } — 번역 툴 백엔드와 FastAPI·Starlette·python-multipart (순수 Python)
-  const lib = await (await fetch(base + "pylib.json?v=40315b9932")).json();
+  const lib = await (await fetch(base + "pylib.json?v=99dc1c12e1")).json();
   for (const [path, src] of Object.entries(lib)) {
     const full = "/app/" + path;
     py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
@@ -44,7 +74,7 @@ const ready = (async () => {
 
   say("프로젝트 여는 중", 5, total);
   py.runPython("import sys; sys.path.insert(0, '/app')");
-  const boot = await (await fetch(base + "boot.py?v=40315b9932")).text();
+  const boot = await (await fetch(base + "boot.py?v=99dc1c12e1")).text();
   py.runPython(boot);
   handle = py.globals.get("handle");
   self.postMessage({ type: "ready", persist });

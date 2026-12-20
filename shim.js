@@ -2,7 +2,7 @@
 // 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
 // 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
 (() => {
-  const worker = new Worker(new URL("py/worker.js?v=40315b9932", document.baseURI));
+  const worker = new Worker(new URL("py/worker.js?v=99dc1c12e1", document.baseURI));
   const pending = new Map();
   let seq = 0;
   // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
@@ -87,7 +87,11 @@
   worker.onmessage = (ev) => {
     const m = ev.data;
     lastTick = Date.now();
-    if (m.type === "progress") {
+    if (m.type === "bytes") {
+      const mb = (m.got / 1048576).toFixed(1);
+      const step = cover.querySelector(".bc-step");
+      step.textContent = step.textContent.replace(/ · [\d.]+MB 받음$/, "") + ` · ${mb}MB 받음`;
+    } else if (m.type === "progress") {
       cover.querySelector(".bc-step").textContent = `${m.text} (${m.step}/${m.total})`;
       cover.querySelector(".bc-bar i").style.width = `${Math.round((m.step / (m.total + 1)) * 100)}%`;
     } else if (m.type === "ready") {

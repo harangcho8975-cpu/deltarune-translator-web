@@ -2,7 +2,7 @@
 // 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
 // 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
 (() => {
-  const worker = new Worker(new URL("py/worker.js?v=3078b9a2b1", document.baseURI));
+  const worker = new Worker(new URL("py/worker.js?v=b3ffac242c", document.baseURI));
   const pending = new Map();
   let seq = 0;
   // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
@@ -17,8 +17,10 @@
     '<div class="bc-box"><div class="bc-title">델타룬 번역 작업실</div>' +
     '<div class="bc-sub">브라우저 체험판 · 처음 한 번은 20MB 정도 내려받습니다</div>' +
     '<form class="bc-lock" hidden><label for="bc-pw">비밀번호</label>' +
-    '<div class="bc-row"><input id="bc-pw" type="password" autocomplete="current-password" required><button type="submit">열기</button></div>' +
-    '<label class="bc-keep"><input id="bc-keep" type="checkbox" checked> 이 기기에서 기억</label><div class="bc-err" role="alert"></div></form>' +
+    '<div class="bc-row"><input id="bc-pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="submit">열기</button></div>' +
+    '<div class="bc-keeps"><label class="bc-keep"><input id="bc-keep" type="checkbox" checked> 이 기기에서 기억</label>' +
+    '<label class="bc-keep"><input id="bc-show" type="checkbox"> 비밀번호 보기</label></div>' +
+    '<div class="bc-hint">대소문자·띄어쓰기는 상관없습니다</div><div class="bc-err" role="alert"></div></form>' +
     '<div class="bc-bar"><i></i></div><div class="bc-step">시작하는 중</div></div>';
   const css = document.createElement("style");
   css.textContent =
@@ -34,6 +36,7 @@
     "#boot-cover .bc-row input{flex:1;min-width:0;height:44px;padding:0 12px;font-size:16px;border:1px solid #d6d3d1;border-radius:8px;background:#fff;color:#1c1917}" +
     "#boot-cover .bc-row button{height:44px;padding:0 18px;font-size:15px;border:0;border-radius:8px;background:#1c1917;color:#fafaf9}" +
     "#boot-cover .bc-row button:disabled{opacity:.5}#boot-cover .bc-keep{display:flex;gap:6px;align-items:center}" +
+    "#boot-cover .bc-keeps{display:flex;gap:16px;flex-wrap:wrap}#boot-cover .bc-hint{font-size:12px;color:#a8a29e;margin-top:4px}" +
     "#boot-cover .bc-err{min-height:20px;font-size:13px;color:#b91c1c;margin-top:4px}" +
     "@media (prefers-color-scheme:dark){#boot-cover{background:#1c1917;color:#fafaf9}#boot-cover .bc-bar{background:#44403c}#boot-cover .bc-bar i{background:#fafaf9}#boot-cover .bc-step{color:#d6d3d1}}" +
     "@media (prefers-reduced-motion:reduce){#boot-cover .bc-bar i{transition:none}}";
@@ -97,8 +100,10 @@
     const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
     return JSON.parse(text).files;
   }
+  // 휴대폰 자동 대문자·띄어쓰기·하이픈 때문에 틀리지 않게 정리한다 (make_vault.py 의 norm 과 같아야 함)
+  const norm = (s) => s.normalize("NFKC").toLowerCase().replace(/[\s\-_.·]/g, "");
   async function keyFrom(password, vault) {
-    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(vault.norm ? norm(password) : password), "PBKDF2", false, ["deriveKey"]);
     return crypto.subtle.deriveKey(
       { name: "PBKDF2", hash: "SHA-256", salt: b64(vault.salt), iterations: vault.iter },
       base,
@@ -122,6 +127,7 @@
     const err = form.querySelector(".bc-err");
     const btn = form.querySelector("button");
     form.hidden = false;
+    form.querySelector("#bc-show").addEventListener("change", (e) => { input.type = e.target.checked ? "text" : "password"; });
     input.focus();
     return new Promise((resolve) => {
       form.addEventListener("submit", async (e) => {

@@ -51,7 +51,7 @@ namespace KrPatch {
       public byte Byte() { if (P >= End) throw new InvalidDataException("vcdiff: 읽을 자리가 넘침"); return B[P++]; }
       public long Int() {
         long v = 0;
-        for (int k = 0; k < 10; k++) { byte b = Byte(); v = (v << 7) | (long)(b & 0x7F); if ((b & 0x80) == 0) return v; }
+        for (int k = 0; k < 10; k++) { byte b = Byte(); v = (v << 7) + (b & 0x7F); if ((b & 0x80) == 0) return v; }
         throw new InvalidDataException("vcdiff: 숫자가 너무 김");
       }
     }
@@ -270,7 +270,12 @@ function Add-InGame([string]$game) {
   if (-not (Test-Path -LiteralPath $listFile)) { return }
   Say ""
   Say "게임 안에서 고치기(F9) 넣는 중" "Cyan"
-  Add-Type -TypeDefinition $VcdiffCs -Language CSharp
+  try {
+    if (-not ("KrPatch.Vcdiff" -as [type])) { Add-Type -TypeDefinition $VcdiffCs -Language CSharp -IgnoreWarnings }
+  } catch {
+    Say ("  F9 기능을 넣지 못했습니다 (번역은 바뀌었습니다): " + $_.Exception.Message) "Yellow"
+    return
+  }
   $done = 0
   foreach ($line in Get-Content -LiteralPath $listFile) {
     $p = @($line.Trim() -split '\\s+')

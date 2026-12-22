@@ -54,7 +54,7 @@ const ready = (async () => {
 
   say("번역 툴 코드 불러오는 중", 3, total);
   // { "경로": "소스", ... } — 번역 툴 백엔드와 FastAPI·Starlette·python-multipart (순수 Python)
-  const lib = await (await fetch(base + "pylib.json?v=499831fbb6")).json();
+  const lib = await (await fetch(base + "pylib.json?v=74d64fee1d")).json();
   for (const [path, src] of Object.entries(lib)) {
     const full = "/app/" + path;
     py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
@@ -74,7 +74,7 @@ const ready = (async () => {
 
   say("프로젝트 여는 중", 5, total);
   py.runPython("import sys; sys.path.insert(0, '/app')");
-  const boot = await (await fetch(base + "boot.py?v=499831fbb6")).text();
+  const boot = await (await fetch(base + "boot.py?v=74d64fee1d")).text();
   py.runPython(boot);
   handle = py.globals.get("handle");
   self.postMessage({ type: "ready", persist });
@@ -93,7 +93,9 @@ function flush() {
     runner = (async () => {
       while (dirty) {
         dirty = false;
-        await new Promise((res) => py.FS.syncfs(false, () => res()));
+        // 저장 공간이 모자라는 등 실패하면 알린다 (모르고 창을 닫으면 작업이 사라진다)
+        const err = await new Promise((res) => py.FS.syncfs(false, (e) => res(e)));
+        if (err) self.postMessage({ type: "savefail", message: String(err.message || err.name || err) });
       }
       runner = null;
     })();

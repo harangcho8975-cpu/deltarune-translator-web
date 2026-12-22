@@ -2,8 +2,9 @@
 // 페이지가 부르는 /api/... 를 워커 안의 Python(FastAPI 앱 그대로)으로 보낸다.
 // 화면 코드는 서버판과 같고, 이 파일만 index.html 에 더 들어간다.
 (() => {
-  const worker = new Worker(new URL("py/worker.js?v=499831fbb6", document.baseURI));
+  let worker = null; // 다른 탭이 쓰고 있지 않은 것을 확인한 뒤 띄운다 (아래 startWorker)
   const pending = new Map();
+  let writes = 0; // 아직 끝나지 않은 고치기 요청 (GET 말고)
   let seq = 0;
   // workerReady: Python 이 뜸. appReady: 비밀번호를 풀고 테스트 파일까지 가져옴 (화면의 요청은 이것을 기다린다)
   let workerReadyResolve, appReadyResolve;
@@ -82,7 +83,7 @@
     setTimeout(() => waiting() && restart(true), 20000);
   });
 
-  worker.onmessage = (ev) => {
+  const onWorker = (ev) => {
     const m = ev.data;
     lastTick = Date.now();
     if (m.type === "bytes") {
@@ -95,6 +96,8 @@
     } else if (m.type === "ready") {
       window.__dtPersist = m.persist;
       workerReadyResolve();
+    } else if (m.type === "savefail") {
+      toast("이 브라우저에 저장하지 못했습니다. 설정 → 작업 백업에서 파일로 받아 두세요. (" + m.message + ")", true);
     } else if (m.type === "failed") {
       failed("시작하지 못했습니다: " + m.message);
     } else if (m.type === "response") {
@@ -103,6 +106,92 @@
       p && p(m);
     }
   };
+
+  // ---- 작업은 이 브라우저에 파일 하나로 저장된다. 두 탭에서 함께 열면 나중에 저장한 탭이 다른 탭의 작업을 통째로 덮으므로 한 탭에서만 연다
+  function startWorker() {
+    worker = new Worker(new URL("py/worker.js?v=74d64fee1d", document.baseURI));
+    worker.onmessage = onWorker;
+    worker.onerror = (e) => booted || failed("시작하지 못했습니다: " + (e.message || "내려받기 실패"));
+  }
+  const LOCK = "dt-work";
+  function takeOver() {
+    // 다른 탭이 이 탭에서 이어 가겠다고 했다: 더 저장하지 않게 멈춘다
+    worker?.terminate();
+    worker = null;
+    booted = true;
+    cover.classList.remove("bc-bad");
+    cover.querySelector(".bc-lock").hidden = true;
+    cover.querySelector(".bc-bar").hidden = true;
+    cover.querySelector(".bc-sub").textContent = "다른 탭에서 이어서 작업하고 있습니다";
+    cover.querySelector(".bc-step").textContent = "작업이 서로 덮이지 않도록 이 탭은 멈췄습니다.";
+    retryBtn.textContent = "이 탭에서 다시 열기";
+    retryBtn.hidden = false;
+    document.body.appendChild(cover);
+  }
+  function holdLock(opt) {
+    return new Promise((got) => {
+      let held = false;
+      navigator.locks
+        .request(LOCK, opt, () => new Promise(() => ((held = true), got())))
+        .catch(() => held && takeOver());
+    });
+  }
+  // 저쪽 탭이 막 고친 것까지 저장하기를 기다린다. 얼어 있는 탭은 대답이 없으므로 1.5초만 기다린다
+  function askFlush() {
+    if (!("BroadcastChannel" in window)) return Promise.resolve();
+    return new Promise((r) => {
+      const ch = new BroadcastChannel(LOCK);
+      const end = () => (ch.close(), r());
+      let t = setTimeout(end, 1500);
+      ch.onmessage = (e) => {
+        if (e.data === "saving") clearTimeout(t), (t = setTimeout(end, 30000));
+        if (e.data === "saved") clearTimeout(t), end();
+      };
+      ch.postMessage("flush");
+    });
+  }
+  (async () => {
+    if (!navigator.locks) return startWorker();
+    const waiting = new AbortController();
+    const mine = holdLock({ signal: waiting.signal });
+    let have = false;
+    mine.then(() => (have = true));
+    await Promise.race([mine, new Promise((r) => setTimeout(r, 1200))]);
+    if (!have) {
+      const step = cover.querySelector(".bc-step");
+      const btn = document.createElement("button");
+      btn.className = "bc-retry";
+      btn.type = "button";
+      btn.textContent = "이 탭에서 이어서 하기";
+      step.textContent = "이미 다른 탭(또는 창)에서 열려 있습니다. 그 탭을 닫으면 저절로 이어집니다.";
+      step.after(btn);
+      await Promise.race([mine, new Promise((r) => btn.addEventListener("click", r, { once: true }))]);
+      btn.remove();
+      if (!have) {
+        step.textContent = "다른 탭에서 고친 것을 저장하는 중";
+        await askFlush();
+        if (!have) {
+          waiting.abort();
+          await holdLock({ steal: true });
+        }
+      }
+    }
+    startWorker();
+  })();
+  if ("BroadcastChannel" in window) {
+    const ch = new BroadcastChannel(LOCK);
+    ch.onmessage = async (e) => {
+      if (e.data !== "flush" || !worker) return;
+      ch.postMessage("saving");
+      document.activeElement?.blur?.(); // 쓰던 글도 저장
+      window.dispatchEvent(new Event("dt-flush"));
+      await new Promise((r) => setTimeout(r, 700)); // 메모는 쓰고 0.6초 뒤에 저장한다
+      // 앞서 보낸 고치기 요청이 모두 끝난 뒤에 디스크에 쓴다
+      while (worker && writes) await new Promise((r) => setTimeout(r, 50));
+      if (worker) await flush();
+      ch.postMessage("saved");
+    };
+  }
 
   async function call(url, init = {}, internal = false) {
     const u = new URL(url, "http://local");
@@ -121,9 +210,11 @@
     } else body = new ArrayBuffer(0);
     await (internal ? workerReady : appReady);
     const id = ++seq;
+    const method = (init.method || "GET").toUpperCase();
     const res = new Promise((r) => pending.set(id, r));
+    if (method !== "GET") writes++, res.then(() => writes--);
     worker.postMessage(
-      { id, method: (init.method || "GET").toUpperCase(), path: u.pathname, query: u.search.slice(1), headers: [...headers.entries()], body },
+      { id, method, path: u.pathname, query: u.search.slice(1), headers: [...headers.entries()], body },
       [body],
     );
     const m = await res;
@@ -211,7 +302,7 @@
     await res;
   }
   // 탭을 닫거나 다른 앱으로 갈 때 바로 저장
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && worker.postMessage({ id: ++seq, sync: true }));
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && worker?.postMessage({ id: ++seq, sync: true }));
 
   // 풀린 테스트 파일을 아직 안 가져왔으면 가져온다 (장마다 한 번)
   async function importTestFiles(files) {

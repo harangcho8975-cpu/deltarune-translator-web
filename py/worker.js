@@ -54,7 +54,7 @@ const ready = (async () => {
 
   say("번역 툴 코드 불러오는 중", 3, total);
   // { "경로": "소스", ... } — 번역 툴 백엔드와 FastAPI·Starlette·python-multipart (순수 Python)
-  const lib = await (await fetch(base + "pylib.json?v=b723bce6ee")).json();
+  const lib = await (await fetch(base + "pylib.json?v=947f7ddb68")).json();
   for (const [path, src] of Object.entries(lib)) {
     const full = "/app/" + path;
     py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
@@ -74,7 +74,7 @@ const ready = (async () => {
 
   say("프로젝트 여는 중", 5, total);
   py.runPython("import sys; sys.path.insert(0, '/app')");
-  const boot = await (await fetch(base + "boot.py?v=b723bce6ee")).text();
+  const boot = await (await fetch(base + "boot.py?v=947f7ddb68")).text();
   py.runPython(boot);
   handle = py.globals.get("handle");
   self.postMessage({ type: "ready", persist });

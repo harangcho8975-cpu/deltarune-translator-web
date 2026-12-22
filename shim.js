@@ -109,7 +109,7 @@
 
   // ---- 작업은 이 브라우저에 파일 하나로 저장된다. 두 탭에서 함께 열면 나중에 저장한 탭이 다른 탭의 작업을 통째로 덮으므로 한 탭에서만 연다
   function startWorker() {
-    worker = new Worker(new URL("py/worker.js?v=b723bce6ee", document.baseURI));
+    worker = new Worker(new URL("py/worker.js?v=947f7ddb68", document.baseURI));
     worker.onmessage = onWorker;
     worker.onerror = (e) => booted || failed("시작하지 못했습니다: " + (e.message || "내려받기 실패"));
   }

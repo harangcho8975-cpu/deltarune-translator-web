@@ -15,33 +15,32 @@
   const cover = document.createElement("div");
   cover.id = "boot-cover";
   cover.innerHTML =
-    '<div class="bc-box"><div class="bc-title">델타룬 번역 작업실</div>' +
-    '<div class="bc-sub">브라우저 체험판 · 처음 한 번은 20MB 정도 내려받습니다</div>' +
+    '<div class="bc-box"><div class="bc-title">델타룬 번역</div>' +
+    '<div class="bc-sub">처음 열 때 20MB쯤 내려받습니다</div>' +
     '<form class="bc-lock" hidden><label for="bc-pw">비밀번호</label>' +
     '<div class="bc-row"><input id="bc-pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="submit">열기</button></div>' +
-    '<div class="bc-keeps"><label class="bc-keep"><input id="bc-keep" type="checkbox" checked> 이 기기에서 기억</label>' +
+    '<div class="bc-keeps"><label class="bc-keep"><input id="bc-keep" type="checkbox" checked> 이 기기에서 기억하기</label>' +
     '<label class="bc-keep"><input id="bc-show" type="checkbox"> 비밀번호 보기</label></div>' +
-    '<div class="bc-hint">대소문자·띄어쓰기는 상관없습니다</div><div class="bc-err" role="alert"></div></form>' +
+    '<div class="bc-hint">대소문자와 띄어쓰기는 상관없습니다</div><div class="bc-err" role="alert"></div></form>' +
     '<div class="bc-bar"><i></i></div><div class="bc-step">시작하는 중</div>' +
     '<button class="bc-retry" type="button" hidden>다시 불러오기</button></div>';
   const css = document.createElement("style");
   css.textContent =
-    "#boot-cover{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fafaf9;color:#1c1917;font:15px/1.5 Pretendard,system-ui,sans-serif}" +
-    "#boot-cover .bc-box{width:min(360px,86vw)}#boot-cover .bc-title{font-size:20px;font-weight:600}" +
-    "#boot-cover .bc-sub{color:#78716c;font-size:13px;margin:4px 0 18px}" +
-    "#boot-cover .bc-bar{height:4px;background:#e7e5e4;border-radius:2px;overflow:hidden}" +
-    "#boot-cover .bc-bar i{display:block;height:100%;width:4%;background:#1c1917;transition:width .3s}" +
-    "#boot-cover .bc-step{margin-top:10px;font-size:13px;color:#57534e}" +
+    "#boot-cover{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fff;color:#222;font:15px/1.5 system-ui,-apple-system,\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif}" +
+    "#boot-cover .bc-box{width:min(360px,86vw)}#boot-cover .bc-title{font-size:18px;font-weight:600}" +
+    "#boot-cover .bc-sub{color:#6b6b6b;font-size:13px;margin:4px 0 18px}" +
+    "#boot-cover .bc-bar{height:3px;background:#e6e6e6;overflow:hidden}" +
+    "#boot-cover .bc-bar i{display:block;height:100%;width:4%;background:#222;transition:width .3s}" +
+    "#boot-cover .bc-step{margin-top:10px;font-size:13px;color:#444}" +
     "#boot-cover.bc-bad .bc-step{color:#b91c1c}" +
-    "#boot-cover .bc-lock{margin:0 0 22px}#boot-cover .bc-lock label{font-size:13px;color:#57534e}" +
+    "#boot-cover .bc-lock{margin:0 0 22px}#boot-cover .bc-lock label{font-size:13px;color:#444}" +
     "#boot-cover .bc-row{display:flex;gap:8px;margin:6px 0 8px}" +
-    "#boot-cover .bc-row input{flex:1;min-width:0;height:44px;padding:0 12px;font-size:16px;border:1px solid #d6d3d1;border-radius:8px;background:#fff;color:#1c1917}" +
-    "#boot-cover .bc-row button{height:44px;padding:0 18px;font-size:15px;border:0;border-radius:8px;background:#1c1917;color:#fafaf9}" +
+    "#boot-cover .bc-row input{flex:1;min-width:0;height:44px;padding:0 12px;font-size:16px;border:1px solid #cfcfcf;border-radius:4px;background:#fff;color:#222}" +
+    "#boot-cover .bc-row button{height:44px;padding:0 18px;font-size:15px;border:0;border-radius:4px;background:#222;color:#fff}" +
     "#boot-cover .bc-row button:disabled{opacity:.5}#boot-cover .bc-keep{display:flex;gap:6px;align-items:center}" +
-    "#boot-cover .bc-keeps{display:flex;gap:16px;flex-wrap:wrap}#boot-cover .bc-hint{font-size:12px;color:#a8a29e;margin-top:4px}" +
-    "#boot-cover .bc-retry{margin-top:14px;height:40px;padding:0 16px;font-size:14px;border:1px solid #d6d3d1;border-radius:8px;background:#fff;color:#1c1917}" +
+    "#boot-cover .bc-keeps{display:flex;gap:16px;flex-wrap:wrap}#boot-cover .bc-hint{font-size:12px;color:#8a8a8a;margin-top:4px}" +
+    "#boot-cover .bc-retry{margin-top:14px;height:40px;padding:0 16px;font-size:14px;border:1px solid #cfcfcf;border-radius:4px;background:#fff;color:#222}" +
     "#boot-cover .bc-err{min-height:20px;font-size:13px;color:#b91c1c;margin-top:4px}" +
-    "@media (prefers-color-scheme:dark){#boot-cover{background:#1c1917;color:#fafaf9}#boot-cover .bc-bar{background:#44403c}#boot-cover .bc-bar i{background:#fafaf9}#boot-cover .bc-step{color:#d6d3d1}}" +
     "@media (prefers-reduced-motion:reduce){#boot-cover .bc-bar i{transition:none}}";
   document.head.appendChild(css);
   const mount = () => document.body.appendChild(cover);
@@ -89,15 +88,15 @@
     if (m.type === "bytes") {
       const mb = (m.got / 1048576).toFixed(1);
       const step = cover.querySelector(".bc-step");
-      step.textContent = step.textContent.replace(/ · [\d.]+MB 받음$/, "") + ` · ${mb}MB 받음`;
+      step.textContent = step.textContent.replace(/, [\d.]+MB 받음$/, "") + `, ${mb}MB 받음`;
     } else if (m.type === "progress") {
-      cover.querySelector(".bc-step").textContent = `${m.text} (${m.step}/${m.total})`;
+      cover.querySelector(".bc-step").textContent = m.text;
       cover.querySelector(".bc-bar i").style.width = `${Math.round((m.step / (m.total + 1)) * 100)}%`;
     } else if (m.type === "ready") {
       window.__dtPersist = m.persist;
       workerReadyResolve();
     } else if (m.type === "savefail") {
-      toast("이 브라우저에 저장하지 못했습니다. 설정 → 작업 백업에서 파일로 받아 두세요. (" + m.message + ")", true);
+      toast("이 브라우저에 저장하지 못했습니다. 설정 → 백업에서 파일로 받아 두세요. (" + m.message + ")", true);
     } else if (m.type === "failed") {
       failed("시작하지 못했습니다: " + m.message);
     } else if (m.type === "response") {
@@ -109,7 +108,7 @@
 
   // ---- 작업은 이 브라우저에 파일 하나로 저장된다. 두 탭에서 함께 열면 나중에 저장한 탭이 다른 탭의 작업을 통째로 덮으므로 한 탭에서만 연다
   function startWorker() {
-    worker = new Worker(new URL("py/worker.js?v=ce2030e403", document.baseURI));
+    worker = new Worker(new URL("py/worker.js?v=a019e50d74", document.baseURI));
     worker.onmessage = onWorker;
     worker.onerror = (e) => booted || failed("시작하지 못했습니다: " + (e.message || "내려받기 실패"));
   }
@@ -422,8 +421,8 @@
     const t = document.createElement("div");
     t.textContent = text;
     t.style.cssText =
-      "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;max-width:90vw;padding:10px 14px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15);" +
-      (bad ? "background:#fef2f2;color:#991b1b" : "background:#1c1917;color:#fafaf9");
+      "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;max-width:90vw;padding:10px 14px;border-radius:4px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15);" +
+      (bad ? "background:#fef2f2;color:#991b1b" : "background:#222;color:#fff");
     document.body.appendChild(t);
     setTimeout(() => t.remove(), 4500);
   };

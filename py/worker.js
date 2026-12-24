@@ -45,16 +45,16 @@ let syncTimer = 0;
 
 const ready = (async () => {
   const total = 5;
-  say("Python 불러오는 중", 1, total);
+  say("프로그램 받는 중", 1, total);
   py = await loadPyodide({ indexURL: PYODIDE });
 
-  say("패키지 불러오는 중 (SQLAlchemy, Pillow, fontTools …)", 2, total);
+  say("프로그램 받는 중", 2, total);
   // 패키지마다 알려서, 페이지가 "아직 움직이는 중"인지 알 수 있게 한다
   await py.loadPackage(PACKAGES, { messageCallback: () => self.postMessage({ type: "tick" }) });
 
-  say("번역 툴 코드 불러오는 중", 3, total);
+  say("프로그램 준비하는 중", 3, total);
   // { "경로": "소스", ... } — 번역 툴 백엔드와 FastAPI·Starlette·python-multipart (순수 Python)
-  const lib = await (await fetch(base + "pylib.json?v=ce2030e403")).json();
+  const lib = await (await fetch(base + "pylib.json?v=a019e50d74")).json();
   for (const [path, src] of Object.entries(lib)) {
     const full = "/app/" + path;
     py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
@@ -62,7 +62,7 @@ const ready = (async () => {
   }
 
   // 작업 내용은 이 브라우저의 IndexedDB 에 남긴다 (안 되면 이번 창에서만)
-  say("저장 공간 준비 중", 4, total);
+  say("저장된 작업 여는 중", 4, total);
   py.FS.mkdirTree("/data");
   try {
     py.FS.mount(py.FS.filesystems.IDBFS, {}, "/data");
@@ -72,9 +72,9 @@ const ready = (async () => {
     persist = false;
   }
 
-  say("프로젝트 여는 중", 5, total);
+  say("저장된 작업 여는 중", 5, total);
   py.runPython("import sys; sys.path.insert(0, '/app')");
-  const boot = await (await fetch(base + "boot.py?v=ce2030e403")).text();
+  const boot = await (await fetch(base + "boot.py?v=a019e50d74")).text();
   py.runPython(boot);
   handle = py.globals.get("handle");
   self.postMessage({ type: "ready", persist });

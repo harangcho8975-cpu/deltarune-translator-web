@@ -29,7 +29,7 @@ for _n in ("APIError", "AuthenticationError", "RateLimitError", "APIConnectionEr
 
 class Anthropic:
     def __init__(self, *a, **k):
-        raise _a.APIConnectionError("브라우저 체험판에서는 AI 기능을 쓸 수 없습니다. PC에서 실행한 버전에서 써 주세요.")
+        raise _a.APIConnectionError("사이트에서는 쓸 수 없는 기능입니다. PC에서 실행한 판에서 써 주세요.")
 
 
 _a.Anthropic = Anthropic
@@ -50,7 +50,7 @@ from app.main import app  # noqa: E402
 
 
 def _no_ai():
-    raise ai.AIError("브라우저 체험판에서는 AI 기능을 쓸 수 없습니다. PC에서 실행한 버전에서 써 주세요.")
+    raise ai.AIError("사이트에서는 쓸 수 없는 기능입니다. PC에서 실행한 판에서 써 주세요.")
 
 
 ai._client = _no_ai

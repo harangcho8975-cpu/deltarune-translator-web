@@ -26,20 +26,20 @@
     '<button class="bc-retry" type="button" hidden>다시 불러오기</button></div>';
   const css = document.createElement("style");
   css.textContent =
-    "#boot-cover{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fff;color:#222;font:15px/1.5 system-ui,-apple-system,\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif}" +
+    "#boot-cover{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fff;color:#161616;font:15px/1.5 system-ui,-apple-system,\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif}" +
     "#boot-cover .bc-box{width:min(360px,86vw)}#boot-cover .bc-title{font-size:18px;font-weight:600}" +
-    "#boot-cover .bc-sub{color:#6b6b6b;font-size:13px;margin:4px 0 18px}" +
+    "#boot-cover .bc-sub{color:#505050;font-size:13px;margin:4px 0 18px}" +
     "#boot-cover .bc-bar{height:3px;background:#e6e6e6;overflow:hidden}" +
-    "#boot-cover .bc-bar i{display:block;height:100%;width:4%;background:#222;transition:width .3s}" +
-    "#boot-cover .bc-step{margin-top:10px;font-size:13px;color:#444}" +
+    "#boot-cover .bc-bar i{display:block;height:100%;width:4%;background:#161616;transition:width .3s}" +
+    "#boot-cover .bc-step{margin-top:10px;font-size:13px;color:#303030}" +
     "#boot-cover.bc-bad .bc-step{color:#b91c1c}" +
-    "#boot-cover .bc-lock{margin:0 0 22px}#boot-cover .bc-lock label{font-size:13px;color:#444}" +
+    "#boot-cover .bc-lock{margin:0 0 22px}#boot-cover .bc-lock label{font-size:13px;color:#303030}" +
     "#boot-cover .bc-row{display:flex;gap:8px;margin:6px 0 8px}" +
-    "#boot-cover .bc-row input{flex:1;min-width:0;height:44px;padding:0 12px;font-size:16px;border:1px solid #cfcfcf;border-radius:4px;background:#fff;color:#222}" +
-    "#boot-cover .bc-row button{height:44px;padding:0 18px;font-size:15px;border:0;border-radius:4px;background:#222;color:#fff}" +
+    "#boot-cover .bc-row input{flex:1;min-width:0;height:44px;padding:0 12px;font-size:16px;border:1px solid #cfcfcf;border-radius:4px;background:#fff;color:#161616}" +
+    "#boot-cover .bc-row button{height:44px;padding:0 18px;font-size:15px;border:0;border-radius:4px;background:#161616;color:#fff}" +
     "#boot-cover .bc-row button:disabled{opacity:.5}#boot-cover .bc-keep{display:flex;gap:6px;align-items:center}" +
-    "#boot-cover .bc-keeps{display:flex;gap:16px;flex-wrap:wrap}#boot-cover .bc-hint{font-size:12px;color:#8a8a8a;margin-top:4px}" +
-    "#boot-cover .bc-retry{margin-top:14px;height:40px;padding:0 16px;font-size:14px;border:1px solid #cfcfcf;border-radius:4px;background:#fff;color:#222}" +
+    "#boot-cover .bc-keeps{display:flex;gap:16px;flex-wrap:wrap}#boot-cover .bc-hint{font-size:12px;color:#6c6c6c;margin-top:4px}" +
+    "#boot-cover .bc-retry{margin-top:14px;height:40px;padding:0 16px;font-size:14px;border:1px solid #cfcfcf;border-radius:4px;background:#fff;color:#161616}" +
     "#boot-cover .bc-err{min-height:20px;font-size:13px;color:#b91c1c;margin-top:4px}" +
     "@media (prefers-reduced-motion:reduce){#boot-cover .bc-bar i{transition:none}}";
   document.head.appendChild(css);
@@ -108,7 +108,7 @@
 
   // ---- 작업은 이 브라우저에 파일 하나로 저장된다. 두 탭에서 함께 열면 나중에 저장한 탭이 다른 탭의 작업을 통째로 덮으므로 한 탭에서만 연다
   function startWorker() {
-    worker = new Worker(new URL("py/worker.js?v=a019e50d74", document.baseURI));
+    worker = new Worker(new URL("py/worker.js?v=4f3ddd5fe8", document.baseURI));
     worker.onmessage = onWorker;
     worker.onerror = (e) => booted || failed("시작하지 못했습니다: " + (e.message || "내려받기 실패"));
   }
